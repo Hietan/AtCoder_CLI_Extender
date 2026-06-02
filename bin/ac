@@ -1,0 +1,102 @@
+#!/bin/sh
+set -eu
+
+compile_cmd=${AC_COMPILE_CMD:-"g++ -std=gnu++20 -O2 -Wall -Wextra"}
+libdir=${AC_CPP_LIB_DIR:-"$HOME/.config/atcoder-cli-nodejs/lib/cpp"}
+
+usage() {
+    cat >&2 <<'EOF'
+usage:
+  ac start <contest-id>
+  ac test <task-label>
+  ac submit <task-label>
+EOF
+}
+
+need_command() {
+    if ! command -v "$1" >/dev/null 2>&1; then
+        echo "ac: command not found: $1" >&2
+        exit 1
+    fi
+}
+
+need_task_dir() {
+    task=$1
+    if [ ! -d "$task" ]; then
+        echo "ac: task directory not found: $task" >&2
+        exit 1
+    fi
+    if [ ! -f "$task/main.cpp" ]; then
+        echo "ac: main.cpp not found: $task/main.cpp" >&2
+        exit 1
+    fi
+}
+
+bundle_task() {
+    task=$1
+    tmp="$task/.bundle-main.cpp"
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    {
+        echo '#define INCLUDED_MAIN'
+        echo '#include "main.cpp"'
+    } > "$tmp"
+    oj-bundle -I "$task" -I "$libdir" "$tmp" > "$task/submit.cpp"
+    rm -f "$tmp"
+    trap - EXIT HUP INT TERM
+}
+
+cmd=${1:-}
+if [ -n "$cmd" ]; then
+    shift
+fi
+
+case "$cmd" in
+    start)
+        need_command acc
+        contest=${1:-}
+        if [ -z "$contest" ]; then
+            usage
+            exit 1
+        fi
+        acc new "$contest"
+        if [ ! -d "$contest" ]; then
+            created=$(find . -maxdepth 1 -type d -name "${contest}*" | sort | head -n 1)
+            if [ -n "$created" ] && [ "$created" != "./$contest" ]; then
+                mv "$created" "$contest"
+            fi
+        fi
+        ;;
+    test)
+        need_command oj
+        task=${1:-}
+        if [ -z "$task" ]; then
+            usage
+            exit 1
+        fi
+        need_task_dir "$task"
+        (
+            cd "$task"
+            $compile_cmd -I "$libdir" main.cpp
+            oj t -c ./a.out
+        )
+        ;;
+    submit)
+        need_command oj-bundle
+        task=${1:-}
+        if [ -z "$task" ]; then
+            usage
+            exit 1
+        fi
+        need_task_dir "$task"
+        bundle_task "$task"
+        echo "created: $task/submit.cpp"
+        ;;
+    -h|--help|help|"")
+        usage
+        ;;
+    *)
+        echo "ac: unknown command: $cmd" >&2
+        usage
+        exit 1
+        ;;
+esac
