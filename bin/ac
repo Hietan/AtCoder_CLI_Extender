@@ -42,6 +42,17 @@ bundle_task() {
     trap - EXIT HUP INT TERM
 }
 
+materialize_main_files() {
+    contest=$1
+    find "$contest" -name main.cpp -type l -exec sh -c '
+        for f do
+            target=$(readlink -f "$f")
+            rm "$f"
+            cp "$target" "$f"
+        done
+    ' sh {} +
+}
+
 cmd=${1:-}
 if [ -n "$cmd" ]; then
     shift
@@ -61,6 +72,9 @@ case "$cmd" in
             if [ -n "$created" ] && [ "$created" != "./$contest" ]; then
                 mv "$created" "$contest"
             fi
+        fi
+        if [ -d "$contest" ]; then
+            materialize_main_files "$contest"
         fi
         ;;
     test)
